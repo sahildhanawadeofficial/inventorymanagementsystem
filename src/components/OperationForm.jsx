@@ -2,12 +2,14 @@
 
 import { useState, useEffect } from "react";
 import { FaSave, FaTimes, FaPlus, FaTrash } from "react-icons/fa";
+import { useCompany } from "@/components/CompanyContext";
 
-export default function OperationForm({ onSave, onCancel }) {
+export default function OperationForm({ onSave, onCancel, initialType }) {
+    const { activeCompanyId } = useCompany();
     const [locations, setLocations] = useState([]);
     const [products, setProducts] = useState([]);
     const [formData, setFormData] = useState({
-        type: "receipt",
+        type: initialType || "receipt",
         sourceLocationId: "",
         destLocationId: "",
         partnerName: "",
@@ -17,13 +19,17 @@ export default function OperationForm({ onSave, onCancel }) {
     const [error, setError] = useState("");
 
     useEffect(() => {
-        fetchLocations();
-        fetchProducts();
-    }, []);
+        if (activeCompanyId) {
+            fetchLocations();
+            fetchProducts();
+        }
+    }, [activeCompanyId]);
 
     const fetchLocations = async () => {
         try {
-            const res = await fetch("/api/locations");
+            const res = await fetch("/api/locations", {
+                headers: { 'x-company-id': activeCompanyId }
+            });
             const data = await res.json();
             if (data.success) {
                 setLocations(data.data);
@@ -35,7 +41,9 @@ export default function OperationForm({ onSave, onCancel }) {
 
     const fetchProducts = async () => {
         try {
-            const res = await fetch("/api/products");
+            const res = await fetch("/api/products", {
+                headers: { 'x-company-id': activeCompanyId }
+            });
             const data = await res.json();
             if (data.success) {
                 setProducts(data.data);
@@ -76,7 +84,10 @@ export default function OperationForm({ onSave, onCancel }) {
         try {
             const res = await fetch("/api/operations", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-company-id": activeCompanyId
+                },
                 body: JSON.stringify({
                     ...formData,
                     moves: validMoves,

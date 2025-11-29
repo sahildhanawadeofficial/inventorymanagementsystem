@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { FaSave, FaTimes } from "react-icons/fa";
+import { useCompany } from "@/components/CompanyContext";
 
 export default function ProductForm({ product, onSave, onCancel }) {
+    const { activeCompanyId } = useCompany();
     const [formData, setFormData] = useState({
         name: product?.name || "",
         sku: product?.sku || "",
@@ -35,7 +37,10 @@ export default function ProductForm({ product, onSave, onCancel }) {
 
             const res = await fetch(url, {
                 method,
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-company-id": activeCompanyId
+                },
                 body: JSON.stringify(formData),
             });
 

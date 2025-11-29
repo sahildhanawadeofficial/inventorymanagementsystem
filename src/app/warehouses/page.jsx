@@ -1,36 +1,60 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { FaPlus, FaWarehouse, FaMapMarkerAlt } from "react-icons/fa";
 import WarehouseForm from "@/components/WarehouseForm";
 import LocationForm from "@/components/LocationForm";
+import { useCompany } from "@/components/CompanyContext";
+import PermissionGuard, { usePermission } from "@/components/PermissionGuard";
+import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 
 export default function WarehousesPage() {
-    const [warehouses, setWarehouses] = useState([]);
+    const { activeCompanyId } = useCompany();
     const [locations, setLocations] = useState({});
-    const [loading, setLoading] = useState(true);
     const [showWarehouseForm, setShowWarehouseForm] = useState(false);
     const [showLocationForm, setShowLocationForm] = useState(null); // warehouseId or null
+    const canWrite = usePermission('warehouses', 'write');
 
-    const fetchWarehouses = async () => {
-        try {
-            const res = await fetch("/api/warehouses");
-            const data = await res.json();
-            if (data.success) {
-                setWarehouses(data.data);
-                // Fetch locations for each warehouse
-                data.data.forEach(wh => fetchLocations(wh._id));
-            }
-        } catch (error) {
-            console.error("Failed to fetch warehouses", error);
-        } finally {
-            setLoading(false);
+    // Fetch function for infinite scroll
+    const fetchWarehouses = useCallback(async (page, limit) => {
+        if (!activeCompanyId) {
+            return { success: false, data: [] };
         }
-    };
+
+        const skip = (page - 1) * limit;
+        const res = await fetch(`/api/warehouses?limit=${limit}&skip=${skip}`, {
+            headers: { 'x-company-id': activeCompanyId },
+            cache: 'no-store'
+        });
+
+        return await res.json();
+    }, [activeCompanyId]);
+
+    // Use infinite scroll hook
+    const { data: warehouses, loading, hasMore, lastElementRef, reset } = useInfiniteScroll(
+        fetchWarehouses,
+        parseInt(process.env.NEXT_PUBLIC_FETCH_LIMIT) || 20,
+        [activeCompanyId]
+    );
+
+    // Fetch locations for new warehouses
+    useEffect(() => {
+        if (warehouses.length > 0) {
+            warehouses.forEach(wh => {
+                if (!locations[wh._id]) {
+                    fetchLocations(wh._id);
+                }
+            });
+        }
+    }, [warehouses]);
 
     const fetchLocations = async (warehouseId) => {
+        if (!activeCompanyId) return;
+
         try {
-            const res = await fetch(`/api/locations?warehouseId=${warehouseId}`);
+            const res = await fetch(`/api/locations?warehouseId=${warehouseId}`, {
+                headers: { 'x-company-id': activeCompanyId }
+            });
             const data = await res.json();
             if (data.success) {
                 setLocations(prev => ({ ...prev, [warehouseId]: data.data }));
@@ -40,13 +64,14 @@ export default function WarehousesPage() {
         }
     };
 
-    useEffect(() => {
-        fetchWarehouses();
-    }, []);
+    // Initial fetch handled by hook
+    // useEffect(() => {
+    //     fetchWarehouses();
+    // }, [activeCompanyId]);
 
     const handleWarehouseSaved = () => {
         setShowWarehouseForm(false);
-        fetchWarehouses();
+        reset(); // Reload data
     };
 
     const handleLocationSaved = (warehouseId) => {
@@ -54,16 +79,26 @@ export default function WarehousesPage() {
         fetchLocations(warehouseId);
     };
 
+    if (!activeCompanyId) {
+        return (
+            <div className="flex items-center justify-center min-h-screen">
+                <p className="text-slate-500">Please select a company first</p>
+            </div>
+        );
+    }
+
     return (
         <div>
             <div className="flex justify-between items-center mb-8">
                 <h1 className="text-3xl font-bold text-slate-800">Warehouses & Locations</h1>
-                <button
-                    onClick={() => setShowWarehouseForm(true)}
-                    className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-sm"
-                >
-                    <FaPlus /> New Warehouse
-                </button>
+                <PermissionGuard module="warehouses" action="write">
+                    <button
+                        onClick={() => setShowWarehouseForm(true)}
+                        className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-sm"
+                    >
+                        <FaPlus /> New Warehouse
+                    </button>
+                </PermissionGuard>
             </div>
 
             {showWarehouseForm && (
@@ -92,8 +127,12 @@ export default function WarehousesPage() {
                 ) : warehouses.length === 0 ? (
                     <div className="col-span-2 text-center py-10 text-slate-500">No warehouses found. Create one to get started.</div>
                 ) : (
-                    warehouses.map((wh) => (
-                        <div key={wh._id} className="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+                    warehouses.map((wh, index) => (
+                        <div
+                            key={wh._id}
+                            ref={index === warehouses.length - 1 ? lastElementRef : null}
+                            className="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden"
+                        >
                             <div className="p-6 border-b border-slate-100 flex justify-between items-start">
                                 <div className="flex items-center gap-4">
                                     <div className="p-3 bg-blue-50 text-blue-600 rounded-lg">
@@ -104,12 +143,14 @@ export default function WarehousesPage() {
                                         <p className="text-sm text-slate-500">{wh.location}</p>
                                     </div>
                                 </div>
-                                <button
-                                    onClick={() => setShowLocationForm(wh._id)}
-                                    className="text-sm text-blue-600 hover:text-blue-800 font-medium flex items-center gap-1"
-                                >
-                                    <FaPlus /> Add Location
-                                </button>
+                                {canWrite && (
+                                    <button
+                                        onClick={() => setShowLocationForm(wh._id)}
+                                        className="text-sm text-blue-600 hover:text-blue-800 font-medium flex items-center gap-1"
+                                    >
+                                        <FaPlus /> Add Location
+                                    </button>
+                                )}
                             </div>
 
                             <div className="p-6 bg-slate-50/50">
@@ -123,9 +164,9 @@ export default function WarehousesPage() {
                                                     <span className="font-medium text-slate-700">{loc.name}</span>
                                                 </div>
                                                 <span className={`text-xs px-2 py-1 rounded-full ${loc.type === 'internal' ? 'bg-green-100 text-green-700' :
-                                                        loc.type === 'customer' ? 'bg-amber-100 text-amber-700' :
-                                                            loc.type === 'supplier' ? 'bg-purple-100 text-purple-700' :
-                                                                'bg-slate-100 text-slate-600'
+                                                    loc.type === 'customer' ? 'bg-amber-100 text-amber-700' :
+                                                        loc.type === 'supplier' ? 'bg-purple-100 text-purple-700' :
+                                                            'bg-slate-100 text-slate-600'
                                                     }`}>
                                                     {loc.type}
                                                 </span>
@@ -138,6 +179,11 @@ export default function WarehousesPage() {
                             </div>
                         </div>
                     ))
+                )}
+                {loading && (
+                    <div className="col-span-2 text-center py-4 text-slate-500">
+                        Loading more warehouses...
+                    </div>
                 )}
             </div>
         </div>

@@ -4,6 +4,13 @@ const LocationSchema = new mongoose.Schema({
     name: {
         type: String,
         required: [true, 'Please provide a location name.'],
+        trim: true,
+    },
+    companyId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Company',
+        required: true,
+        index: true,
     },
     warehouseId: {
         type: mongoose.Schema.Types.ObjectId,

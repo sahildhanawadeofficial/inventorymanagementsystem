@@ -4,8 +4,10 @@ import { useState, useEffect } from "react";
 import { FaTimes, FaPlus, FaTrash, FaCheck } from "react-icons/fa";
 import { toast } from 'react-toastify';
 import ConfirmModal from './ConfirmModal';
+import { useCompany } from "@/components/CompanyContext";
 
 export default function OperationDetail({ operationId, onClose, onUpdate }) {
+    const { activeCompanyId } = useCompany();
     const [operation, setOperation] = useState(null);
     const [products, setProducts] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -13,28 +15,39 @@ export default function OperationDetail({ operationId, onClose, onUpdate }) {
     const [showConfirmModal, setShowConfirmModal] = useState(false);
     const [newMove, setNewMove] = useState({ productId: "", quantity: 0 });
 
+    const [error, setError] = useState(null);
+
     useEffect(() => {
         fetchOperation();
         fetchProducts();
     }, [operationId]);
 
     const fetchOperation = async () => {
+        if (!activeCompanyId) return;
         try {
-            const res = await fetch(`/api/operations/${operationId}`);
+            const res = await fetch(`/api/operations/${operationId}`, {
+                headers: { 'x-company-id': activeCompanyId }
+            });
             const data = await res.json();
             if (data.success) {
                 setOperation(data.data);
+            } else {
+                setError(data.error || "Failed to load operation");
             }
         } catch (error) {
             console.error("Failed to fetch operation", error);
+            setError("Network error");
         } finally {
             setLoading(false);
         }
     };
 
     const fetchProducts = async () => {
+        if (!activeCompanyId) return;
         try {
-            const res = await fetch("/api/products");
+            const res = await fetch("/api/products", {
+                headers: { 'x-company-id': activeCompanyId }
+            });
             const data = await res.json();
             if (data.success) {
                 setProducts(data.data);
@@ -54,7 +67,10 @@ export default function OperationDetail({ operationId, onClose, onUpdate }) {
             // Add the move to the operation
             const res = await fetch("/api/operations", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-company-id": activeCompanyId
+                },
                 body: JSON.stringify({
                     ...operation,
                     moves: [...(operation.moves || []), newMove],
@@ -80,7 +96,10 @@ export default function OperationDetail({ operationId, onClose, onUpdate }) {
         try {
             const res = await fetch(`/api/operations/${operationId}`, {
                 method: "PUT",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-company-id": activeCompanyId
+                },
                 body: JSON.stringify({ status: "done" }),
             });
 
@@ -112,6 +131,20 @@ export default function OperationDetail({ operationId, onClose, onUpdate }) {
         return (
             <div className="bg-white p-6 rounded-xl shadow-lg border border-slate-100">
                 <p className="text-center text-slate-500">Loading...</p>
+            </div>
+        );
+    }
+
+    if (error || !operation) {
+        return (
+            <div className="bg-white p-6 rounded-xl shadow-lg border border-slate-100">
+                <div className="flex justify-between items-start mb-4">
+                    <h3 className="text-red-600 font-bold">Error</h3>
+                    <button onClick={onClose} className="text-slate-400 hover:text-slate-600">
+                        <FaTimes />
+                    </button>
+                </div>
+                <p className="text-slate-600">{error || "Operation not found"}</p>
             </div>
         );
     }

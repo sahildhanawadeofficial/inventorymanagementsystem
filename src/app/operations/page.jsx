@@ -1,45 +1,63 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
 import { FaPlus, FaFilter, FaTruckLoading, FaShippingFast, FaExchangeAlt, FaEdit } from "react-icons/fa";
 import OperationForm from "@/components/OperationForm";
 import OperationDetail from "@/components/OperationDetail";
+import { useCompany } from "@/components/CompanyContext";
+import PermissionGuard from "@/components/PermissionGuard";
+import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 
 export default function OperationsPage() {
-    const [operations, setOperations] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const { activeCompanyId } = useCompany();
+    const searchParams = useSearchParams();
     const [filterType, setFilterType] = useState("");
     const [filterStatus, setFilterStatus] = useState("");
     const [showForm, setShowForm] = useState(false);
     const [selectedOperation, setSelectedOperation] = useState(null);
+    const [initialOperationType, setInitialOperationType] = useState(null);
 
-    const fetchOperations = async () => {
-        try {
-            let url = "/api/operations";
-            const params = new URLSearchParams();
-            if (filterType) params.append("type", filterType);
-            if (filterStatus) params.append("status", filterStatus);
-            if (params.toString()) url += `?${params.toString()}`;
-
-            const res = await fetch(url);
-            const data = await res.json();
-            if (data.success) {
-                setOperations(data.data);
-            }
-        } catch (error) {
-            console.error("Failed to fetch operations", error);
-        } finally {
-            setLoading(false);
+    // Fetch function for infinite scroll
+    const fetchOperations = useCallback(async (page, limit) => {
+        if (!activeCompanyId) {
+            return { success: false, data: [] };
         }
-    };
 
+        const skip = (page - 1) * limit;
+        const params = new URLSearchParams({ limit, skip });
+        if (filterType) params.append("type", filterType);
+        if (filterStatus) params.append("status", filterStatus);
+
+        const res = await fetch(`/api/operations?${params}`, {
+            headers: { 'x-company-id': activeCompanyId },
+            cache: 'no-store'
+        });
+
+        return await res.json();
+    }, [activeCompanyId, filterType, filterStatus]);
+
+    // Use infinite scroll hook
+    const { data: operations, loading, hasMore, lastElementRef, reset } = useInfiniteScroll(
+        fetchOperations,
+        parseInt(process.env.NEXT_PUBLIC_FETCH_LIMIT) || 20,
+        [activeCompanyId, filterType, filterStatus]
+    );
+
+    // Check for action query param
     useEffect(() => {
-        fetchOperations();
-    }, [filterType, filterStatus]);
+        if (searchParams.get('action') === 'new') {
+            const type = searchParams.get('type');
+            if (type) {
+                setInitialOperationType(type);
+            }
+            setShowForm(true);
+        }
+    }, [searchParams]);
 
     const handleSave = () => {
         setShowForm(false);
-        fetchOperations();
+        reset(); // Reload data
     };
 
     const handleOperationClick = (operation) => {
@@ -48,7 +66,7 @@ export default function OperationsPage() {
 
     const handleDetailClose = () => {
         setSelectedOperation(null);
-        fetchOperations();
+        reset(); // Refresh data to show any updates
     };
 
     const getIcon = (type) => {
@@ -79,22 +97,36 @@ export default function OperationsPage() {
         }
     };
 
+    if (!activeCompanyId) {
+        return (
+            <div className="flex items-center justify-center min-h-screen">
+                <p className="text-slate-500">Please select a company first</p>
+            </div>
+        );
+    }
+
     return (
         <div>
             <div className="flex justify-between items-center mb-8">
                 <h1 className="text-3xl font-bold text-slate-800">Operations</h1>
-                <button
-                    onClick={() => setShowForm(true)}
-                    className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-sm"
-                >
-                    <FaPlus /> New Operation
-                </button>
+                <PermissionGuard module="operations" action="write">
+                    <button
+                        onClick={() => setShowForm(true)}
+                        className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-sm"
+                    >
+                        <FaPlus /> New Operation
+                    </button>
+                </PermissionGuard>
             </div>
 
             {showForm && (
                 <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
                     <div className="w-full max-w-2xl">
-                        <OperationForm onSave={handleSave} onCancel={() => setShowForm(false)} />
+                        <OperationForm
+                            onSave={handleSave}
+                            onCancel={() => setShowForm(false)}
+                            initialType={initialOperationType}
+                        />
                     </div>
                 </div>
             )}
@@ -104,7 +136,7 @@ export default function OperationsPage() {
                     <OperationDetail
                         operationId={selectedOperation}
                         onClose={handleDetailClose}
-                        onUpdate={fetchOperations}
+                        onUpdate={() => reset()}
                     />
                 </div>
             )}
@@ -141,7 +173,7 @@ export default function OperationsPage() {
             </div>
 
             <div className="grid grid-cols-1 gap-4">
-                {loading ? (
+                {loading && operations.length === 0 ? (
                     <div className="text-center py-10 text-slate-500">Loading operations...</div>
                 ) : operations.length === 0 ? (
                     <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-12 text-center">
@@ -149,46 +181,54 @@ export default function OperationsPage() {
                         <p className="text-sm text-slate-400">Create your first operation to get started.</p>
                     </div>
                 ) : (
-                    operations.map((op) => {
-                        const Icon = getIcon(op.type);
-                        return (
-                            <div
-                                key={op._id}
-                                onClick={() => handleOperationClick(op)}
-                                className="bg-white rounded-xl shadow-sm border border-slate-100 p-6 hover:shadow-md transition-shadow cursor-pointer"
-                            >
-                                <div className="flex items-start justify-between">
-                                    <div className="flex items-start gap-4 flex-1">
-                                        <div className={`p-3 rounded-lg ${getTypeColor(op.type)} bg-opacity-20`}>
-                                            <Icon className="text-xl" />
-                                        </div>
-                                        <div className="flex-1">
-                                            <div className="flex items-center gap-3 mb-2">
-                                                <h3 className="font-bold text-slate-800">{op.reference}</h3>
-                                                <span className={`text-xs px-2 py-1 rounded-full font-medium ${getTypeColor(op.type)}`}>
-                                                    {op.type}
-                                                </span>
-                                                <span className={`text-xs px-2 py-1 rounded-full font-medium ${getStatusColor(op.status)}`}>
-                                                    {op.status}
-                                                </span>
+                    <>
+                        {operations.map((op, index) => {
+                            const Icon = getIcon(op.type);
+                            return (
+                                <div
+                                    key={op._id}
+                                    ref={index === operations.length - 1 ? lastElementRef : null}
+                                    onClick={() => handleOperationClick(op)}
+                                    className="bg-white rounded-xl shadow-sm border border-slate-100 p-6 hover:shadow-md transition-shadow cursor-pointer"
+                                >
+                                    <div className="flex items-start justify-between">
+                                        <div className="flex items-start gap-4 flex-1">
+                                            <div className={`p-3 rounded-lg ${getTypeColor(op.type)} bg-opacity-20`}>
+                                                <Icon className="text-xl" />
                                             </div>
-                                            <div className="flex items-center gap-4 text-sm text-slate-600">
-                                                <span>From: <span className="font-medium">{op.sourceLocationId?.name || "N/A"}</span></span>
-                                                <span>→</span>
-                                                <span>To: <span className="font-medium">{op.destLocationId?.name || "N/A"}</span></span>
+                                            <div className="flex-1">
+                                                <div className="flex items-center gap-3 mb-2">
+                                                    <h3 className="font-bold text-slate-800">{op.reference}</h3>
+                                                    <span className={`text-xs px-2 py-1 rounded-full font-medium ${getTypeColor(op.type)}`}>
+                                                        {op.type}
+                                                    </span>
+                                                    <span className={`text-xs px-2 py-1 rounded-full font-medium ${getStatusColor(op.status)}`}>
+                                                        {op.status}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center gap-4 text-sm text-slate-600">
+                                                    <span>From: <span className="font-medium">{op.sourceLocationId?.name || "N/A"}</span></span>
+                                                    <span>→</span>
+                                                    <span>To: <span className="font-medium">{op.destLocationId?.name || "N/A"}</span></span>
+                                                </div>
+                                                {op.partnerName && (
+                                                    <p className="text-sm text-slate-500 mt-1">Partner: {op.partnerName}</p>
+                                                )}
                                             </div>
-                                            {op.partnerName && (
-                                                <p className="text-sm text-slate-500 mt-1">Partner: {op.partnerName}</p>
-                                            )}
                                         </div>
+                                        <button className="text-blue-600 hover:text-blue-800 font-medium text-sm">
+                                            View Details →
+                                        </button>
                                     </div>
-                                    <button className="text-blue-600 hover:text-blue-800 font-medium text-sm">
-                                        View Details →
-                                    </button>
                                 </div>
+                            );
+                        })}
+                        {loading && (
+                            <div className="p-4 text-center text-slate-500">
+                                Loading more operations...
                             </div>
-                        );
-                    })
+                        )}
+                    </>
                 )}
             </div>
         </div>

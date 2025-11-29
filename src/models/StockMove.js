@@ -1,6 +1,12 @@
 import mongoose from 'mongoose';
 
 const StockMoveSchema = new mongoose.Schema({
+    companyId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Company',
+        required: true,
+        index: true,
+    },
     operationId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Operation',

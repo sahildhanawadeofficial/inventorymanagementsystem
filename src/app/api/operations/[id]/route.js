@@ -2,13 +2,33 @@ import dbConnect from "@/lib/db";
 import Operation from "@/models/Operation";
 import StockMove from "@/models/StockMove";
 import Product from "@/models/Product";
+import { getServerSession } from "next-auth";
+import { authOptions } from "../../auth/[...nextauth]/route";
+import { hasPermission } from "@/lib/permissions";
 
 export async function GET(req, { params }) {
     try {
+        const session = await getServerSession(authOptions);
+        if (!session) {
+            return Response.json({ success: false, error: "Not authenticated" }, { status: 401 });
+        }
+
+        // Get company ID from header
+        const companyId = req.headers.get('x-company-id');
+        if (!companyId) {
+            return Response.json({ success: false, error: "Company ID required" }, { status: 400 });
+        }
+
+        // Check permission
+        const canRead = await hasPermission(session.user.id, companyId, 'operations', 'read');
+        if (!canRead) {
+            return Response.json({ success: false, error: "Insufficient permissions" }, { status: 403 });
+        }
+
         await dbConnect();
         const { id } = await params;
 
-        const operation = await Operation.findById(id)
+        const operation = await Operation.findOne({ _id: id, companyId })
             .populate("sourceLocationId")
             .populate("destLocationId");
 
@@ -26,12 +46,29 @@ export async function GET(req, { params }) {
 
 export async function PUT(req, { params }) {
     try {
+        const session = await getServerSession(authOptions);
+        if (!session) {
+            return Response.json({ success: false, error: "Not authenticated" }, { status: 401 });
+        }
+
+        // Get company ID from header
+        const companyId = req.headers.get('x-company-id');
+        if (!companyId) {
+            return Response.json({ success: false, error: "Company ID required" }, { status: 400 });
+        }
+
+        // Check permission
+        const canWrite = await hasPermission(session.user.id, companyId, 'operations', 'write');
+        if (!canWrite) {
+            return Response.json({ success: false, error: "Insufficient permissions" }, { status: 403 });
+        }
+
         const { id } = await params;
         const body = await req.json();
 
         await dbConnect();
 
-        const operation = await Operation.findById(id);
+        const operation = await Operation.findOne({ _id: id, companyId });
         if (!operation) {
             return Response.json({ success: false, error: "Operation not found" }, { status: 404 });
         }

@@ -2,6 +2,7 @@ import dbConnect from "@/lib/db";
 import Product from "@/models/Product";
 import { getServerSession } from "next-auth";
 import { authOptions } from "../../auth/[...nextauth]/route";
+import { hasPermission } from "@/lib/permissions";
 
 export async function PUT(req, { params }) {
     try {
@@ -15,14 +16,22 @@ export async function PUT(req, { params }) {
 
         await dbConnect();
 
+        // Find product to get companyId
+        const product = await Product.findById(id);
+        if (!product) {
+            return Response.json({ success: false, error: "Product not found" }, { status: 404 });
+        }
+
+        // Check permission
+        const canWrite = await hasPermission(session.user.id, product.companyId.toString(), 'products', 'write');
+        if (!canWrite) {
+            return Response.json({ success: false, error: "Insufficient permissions" }, { status: 403 });
+        }
+
         const updatedProduct = await Product.findByIdAndUpdate(id, body, {
             new: true,
             runValidators: true,
         });
-
-        if (!updatedProduct) {
-            return Response.json({ success: false, error: "Product not found" }, { status: 404 });
-        }
 
         return Response.json({ success: true, data: updatedProduct });
     } catch (error) {
@@ -41,11 +50,19 @@ export async function DELETE(req, { params }) {
 
         await dbConnect();
 
-        const deletedProduct = await Product.findByIdAndDelete(id);
-
-        if (!deletedProduct) {
+        // Find product to get companyId
+        const product = await Product.findById(id);
+        if (!product) {
             return Response.json({ success: false, error: "Product not found" }, { status: 404 });
         }
+
+        // Check permission
+        const canDelete = await hasPermission(session.user.id, product.companyId.toString(), 'products', 'delete');
+        if (!canDelete) {
+            return Response.json({ success: false, error: "Insufficient permissions" }, { status: 403 });
+        }
+
+        const deletedProduct = await Product.findByIdAndDelete(id);
 
         return Response.json({ success: true, data: {} });
     } catch (error) {

@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { FaSave, FaTimes } from "react-icons/fa";
+import { useCompany } from "@/components/CompanyContext";
 
 export default function WarehouseForm({ onSave, onCancel }) {
+    const { activeCompanyId } = useCompany();
     const [formData, setFormData] = useState({
         name: "",
         location: "",
@@ -19,7 +21,10 @@ export default function WarehouseForm({ onSave, onCancel }) {
         try {
             const res = await fetch("/api/warehouses", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-company-id": activeCompanyId
+                },
                 body: JSON.stringify(formData),
             });
 
